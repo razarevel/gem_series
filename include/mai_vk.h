@@ -117,7 +117,8 @@ enum TextureType : uint8_t {
 enum TextureFormat : uint8_t {
   Format_Z_F32 = 0x01,
   Format_RGBA_S8 = 0x02,
-  Format_RGBA_F32 = 0x04,
+  Format_RGBA_F16 = 0x04,
+  Format_RGBA_F32 = 0x08,
 };
 
 enum TextureUsage : uint8_t {
@@ -1291,6 +1292,10 @@ struct Texture *Renderer::createImage(const struct TextureInfo &info) {
   VkFormat format_ = getFormat(info.format);
 
   VkDeviceSize imageSize = info.dimensions.width * info.dimensions.height * 4;
+
+  if (format_ == VK_FORMAT_R16G16B16A16_SFLOAT)
+    imageSize = info.dimensions.width * info.dimensions.height * 8;
+
   uint32_t layerCount = 1;
 
   ImageDesc imageInfo = {
@@ -1407,16 +1412,22 @@ struct Texture *Renderer::createImage(const struct TextureInfo &info) {
         },
         image, imageView);
 
-    ctx->createSampler(
-        {
-            .minFilter = MAI::Linear,
-            .magFilter = MAI::Linear,
-            .mipMap = SamplerMipmap::Mode_Linear,
-            .wrapU = SamplerWrap::Repeat,
-            .wrapV = SamplerWrap::Repeat,
-            .wrapW = SamplerWrap::Repeat,
-        },
-        sampler);
+    SamplerDesc desc = {
+        .minFilter = MAI::Linear,
+        .magFilter = MAI::Linear,
+        .mipMap = SamplerMipmap::Mode_Linear,
+        .wrapU = SamplerWrap::Repeat,
+        .wrapV = SamplerWrap::Repeat,
+        .wrapW = SamplerWrap::Repeat,
+    };
+
+    if (format_ == VK_FORMAT_R16G16B16A16_SFLOAT) {
+      desc.wrapU = SamplerWrap::Clamp_to_Edge;
+      desc.wrapV = SamplerWrap::Clamp_to_Edge;
+      desc.wrapW = SamplerWrap::Clamp_to_Edge;
+    }
+
+    ctx->createSampler(desc, sampler);
   } else if (info.type == MAI::TextureType_Cube) {
     ctx->createImageView(
         {
@@ -2318,9 +2329,15 @@ void VulkanContext::createLogicalDevice() {
       .dynamicRendering = true,
   };
 
+  VkPhysicalDeviceVulkan11Features vulkan11Features{
+      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+      .pNext = &vulkan13Features,
+      .storageBuffer16BitAccess = VK_TRUE,
+  };
+
   VkPhysicalDeviceFeatures2 deviceFeatures2 = {
       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
-      .pNext = &vulkan13Features,
+      .pNext = &vulkan11Features,
       .features = deviceFeatures,
   };
 
@@ -3556,6 +3573,8 @@ VkFormat getFormat(TextureFormat format) {
     return VK_FORMAT_D32_SFLOAT;
   case MAI::Format_RGBA_S8:
     return VK_FORMAT_R8G8B8A8_SRGB;
+  case MAI::Format_RGBA_F16:
+    return VK_FORMAT_R16G16B16A16_SFLOAT;
   case MAI::Format_RGBA_F32:
     return VK_FORMAT_R32G32B32A32_SFLOAT;
   }

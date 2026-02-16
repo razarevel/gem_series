@@ -4,7 +4,8 @@
   "dependencies": [
     "glfw3",
     "vulkan-memory-allocator",
-		"glslang"
+		"glslang",
+		"ktx"
   ]
 }
 

@@ -1,1 +1,1 @@
-cmake --build build/debug && ./build/debug/gpugems/natural_effects/effective_water_simulation/effective_water_simulation
+cmake --build build/debug && ./build/debug/pbr/basic_pbr/basic_pbr

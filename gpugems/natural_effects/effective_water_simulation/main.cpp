@@ -76,6 +76,7 @@ int main() {
       .usage = MAI::Storage_Buffer,
       .storage = MAI::StorageType_Device,
       .size = sizeof(Wave) * waves.size(),
+      .data = waves.data(),
   });
 
   glm::vec3 pos = glm::vec3(0.0f, -1.200, -50.000);
@@ -95,7 +96,7 @@ int main() {
   DrawFrameFunc beforeDraw = [&](MAI::CommandBuffer *buff, uint32_t width,
                                  uint32_t height, float ratio,
                                  float deltaSecond) {
-    buff->update(waveBuffer, waves.data(), waves.size());
+    // buff->update(waveBuffer, waves.data(), waves.size());
   };
 
   DrawFrameFunc draw = [&](MAI::CommandBuffer *buff, uint32_t width,
