@@ -26,6 +26,7 @@ void ImGuiRenderer::createPipeline() {
               .srcColorBlend = MAI::Src_Alpha,
               .dstColorBlend = MAI::Minus_Src_Alpha,
           },
+      .sampleCount = MAI::Count_8_Bit,
       .cullMode = MAI::CullMode::None,
   };
   if ((depthFormat & VK_FORMAT_UNDEFINED) == 0) {

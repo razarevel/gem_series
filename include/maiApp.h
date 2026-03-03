@@ -34,13 +34,14 @@ public:
 };
 
 struct MaiApp {
-  MaiApp(MAI::WindowInfo &info);
+  MaiApp(MAI::WindowInfo &info, MAI::MSAASample count = MAI::Count_1_Bit);
   ~MaiApp();
 
   MAI::WindowInfo windowInfo;
   MAI::Renderer *ren = nullptr;
   GLFWwindow *window = nullptr;
   MAI::Texture *depthTexture = nullptr;
+  MAI::Texture *mssTexture = nullptr;
   Camera *camera = nullptr;
   ImGuiRenderer *imgui;
   MouseState mouse_state;

@@ -12,7 +12,7 @@ bool firstMouse = true;
 float lastX = 0.0f;
 float lastY = 0.0f;
 
-MaiApp::MaiApp(MAI::WindowInfo &info) {
+MaiApp::MaiApp(MAI::WindowInfo &info, MAI::MSAASample count) {
   camera = new Camera(glm::vec3(0.0f, 0.0f, 3.0f));
   windowInfo = {
       .width = info.width,
@@ -27,12 +27,19 @@ MaiApp::MaiApp(MAI::WindowInfo &info) {
       .format = MAI::Format_Z_F32,
       .dimensions = {(uint32_t)windowInfo.width, windowInfo.height},
       .usage = MAI::Attachment_Bit,
+      .sampleCount = count,
+  });
+
+  mssTexture = ren->createImage({
+      .type = MAI::TextureType_2D,
+      .format = MAI::Format_RGBA_UN8,
+      .dimensions = {(uint32_t)windowInfo.width, windowInfo.height},
+      .usage = MAI::Attachment_Bit,
+      .sampleCount = count,
   });
 
   setMouseConfig();
-
   glfwSetKeyCallback(window, setKeyboardConfig);
-
   glfwSetWindowUserPointer(window, this);
 
   imgui = new ImGuiRenderer(ren, window, depthTexture->getDeptFormat());
@@ -138,7 +145,10 @@ void MaiApp::run(DrawFrameFunc drawFrame, DrawFrameFunc beforeDraw) {
     MAI::CommandBuffer *buff = ren->acquireCommandBuffer();
     beforeDraw(buff, width, height, ratio, deltaSecond);
     // draw
-    buff->cmdBeginRendering({.texture = depthTexture});
+    buff->cmdBeginRendering({
+        .texture = depthTexture,
+        .coTex = mssTexture,
+    });
     imgui->beginFrame({(uint32_t)width, (uint32_t)height});
     drawFrame(buff, width, height, ratio, deltaSecond);
     // fps
@@ -174,6 +184,7 @@ void MaiApp::run(DrawFrameFunc drawFrame, DrawFrameFunc beforeDraw) {
 }
 
 MaiApp::~MaiApp() {
+  delete mssTexture;
   delete imgui;
   delete camera;
   delete depthTexture;

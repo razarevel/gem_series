@@ -11,17 +11,21 @@ int main() {
       .appName = "Lighting models",
   };
 
-  MaiApp *app = new MaiApp(info);
+  MAI::MSAASample sampleLevel = MAI::Count_8_Bit;
+  MaiApp *app = new MaiApp(info, sampleLevel);
   MAI::Renderer *ren = app->ren;
 
   Skyboxs *skyboxs = new Skyboxs(ren, app->depthTexture->getDeptFormat());
 
-  MAI::Shader *vert = ren->createShader(CURRENT_DIR "pbr/basic_pbr/main.vert");
-  MAI::Shader *frag = ren->createShader(CURRENT_DIR "pbr/basic_pbr/main.frag");
+  MAI::Shader *vert =
+      ren->createShader(CURRENT_DIR "graphics_stuff/basic_pbr/main.vert");
+  MAI::Shader *frag =
+      ren->createShader(CURRENT_DIR "graphics_stuff/basic_pbr/main.frag");
   MAI::Pipeline *pipeline = ren->createPipeline({
       .vert = vert,
       .frag = frag,
       .depthFormat = app->depthTexture->getDeptFormat(),
+      .sampleCount = sampleLevel,
   });
   delete vert;
   delete frag;

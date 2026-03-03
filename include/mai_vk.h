@@ -119,6 +119,7 @@ enum TextureFormat : uint8_t {
   Format_RGBA_S8 = 0x02,
   Format_RGBA_F16 = 0x04,
   Format_RGBA_F32 = 0x08,
+  Format_RGBA_UN8 = 0x010,
 };
 
 enum TextureUsage : uint8_t {
@@ -185,6 +186,15 @@ enum DescriptorBinding : uint8_t {
   Update_Unused_While_Pending = 0x02,
   Partially_Bound = 0x04,
   Variable_Descriptor_Count = 0x08,
+};
+
+enum MSAASample : uint8_t {
+  Count_1_Bit = 0x01,
+  Count_2_Bit = 0x02,
+  Count_4_Bit = 0x03,
+  Count_8_Bit = 0x04,
+  Count_16_Bit = 0x08,
+  Count_32_Bit = 0x010,
 };
 
 struct RendererDefault {
@@ -402,6 +412,7 @@ private:
 struct BeginInfo {
   float clearColor[4] = {0.05f, 0.05f, 0.05f, 1.0f};
   struct Texture *texture = nullptr;
+  struct Texture *coTex = nullptr;
 };
 
 struct DepthState {
@@ -457,6 +468,7 @@ struct SpecInfo {
 };
 
 struct MaiColorInfo {
+  VkFormat color = VK_FORMAT_UNDEFINED;
   bool blendEnable = false;
   BlendFactor srcColorBlend;
   BlendFactor dstColorBlend;
@@ -472,6 +484,7 @@ struct PipelineInfo {
   SpecInfo specInfo;
   MaiColorInfo color;
   VkFormat depthFormat;
+  MSAASample sampleCount = MAI::Count_1_Bit;
   VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
   CullMode cullMode = CullMode::None;
   PrimitiveTopology topology = PrimitiveTopology::Triangle_List;
@@ -523,6 +536,7 @@ struct TextureInfo {
   Dimissions dimensions;
   const void *data;
   TextureUsage usage;
+  MSAASample sampleCount = MAI::Count_1_Bit;
   bool updateDescriptor = true;
 };
 
@@ -572,6 +586,7 @@ struct ImageDesc {
   VkExtent3D extent;
   const void *data = nullptr;
   uint32_t mipLevel = 1;
+  VkSampleCountFlagBits sampleCount = VK_SAMPLE_COUNT_1_BIT;
   uint32_t arrayLayers = 1;
   VkFormat format;
   VkImageTiling tiling;
@@ -867,6 +882,7 @@ VkDescriptorPoolCreateFlags getDescriptorPoolCreateFlags(MAIFlags flags);
 VkDescriptorBindingFlags getDescriptorBindingFlags(MAIFlags binding);
 VkDescriptorSetLayoutCreateFlags
 getDescriptorSetLayoutCreateFlags(MAIFlags layoutFlags);
+VkSampleCountFlagBits getSampleCountBits(MSAASample flags);
 
 #ifdef MAI_INCLUDE_GLSLANG
 void compileShaderGlslang(ShaderStage stage, const char *code,
@@ -1082,7 +1098,7 @@ struct Pipeline *Renderer::createPipeline(const struct PipelineInfo &info_) {
 
   VkPipelineMultisampleStateCreateInfo multiSampling = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-      .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
+      .rasterizationSamples = getSampleCountBits(info_.sampleCount),
       .sampleShadingEnable = VK_FALSE,
   };
 
@@ -1308,12 +1324,24 @@ struct Texture *Renderer::createImage(const struct TextureInfo &info) {
               .height = info.dimensions.height,
               .depth = info.dimensions.depth,
           },
+      .sampleCount = getSampleCountBits(info.sampleCount),
       .format = format_,
       .tiling = VK_IMAGE_TILING_OPTIMAL,
-      .usage = info.usage != Sampled_Bit ? getImageUsage(info.usage)
-                                         : getImageUsage(info.usage) |
-                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT,
   };
+
+  if (info.usage == MAI::Sampled_Bit)
+    imageInfo.usage =
+        getImageUsage(info.usage) | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  else if (info.usage == MAI::Attachment_Bit) {
+    if (info.format == MAI::Format_Z_F32)
+      imageInfo.usage = getImageUsage(info.usage);
+    else {
+      format_ = ctx->swapChainFormat;
+      imageInfo.format = format_;
+      imageInfo.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                        VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
+    }
+  }
 
   if (info.type == MAI::TextureType_Cube) {
     imageSize *= sizeof(float) * 6;
@@ -1402,13 +1430,17 @@ struct Texture *Renderer::createImage(const struct TextureInfo &info) {
   VkSampler sampler = VK_NULL_HANDLE;
 
   if (info.type == MAI::TextureType_2D) {
-    VkImageAspectFlags aspect = info.usage == TextureUsage::Attachment_Bit
-                                    ? VK_IMAGE_ASPECT_DEPTH_BIT
-                                    : VK_IMAGE_ASPECT_COLOR_BIT;
+
+    VkImageAspectFlags aspect;
+    if (info.usage == TextureUsage::Attachment_Bit &&
+        info.format == MAI::Format_Z_F32)
+      aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    else
+      aspect = VK_IMAGE_ASPECT_COLOR_BIT;
 
     ctx->createImageView(
         {
-            .format = getFormat(info.format),
+            .format = format_,
             .viewType = VK_IMAGE_VIEW_TYPE_2D,
             .aspect = aspect,
         },
@@ -1637,6 +1669,16 @@ void CommandBuffer::cmdBeginRendering(const struct BeginInfo &info) {
         info.texture->getImage());
   }
 
+  if (info.coTex != nullptr) {
+    ctx->transition_image_layout(
+        VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, 0,
+        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        info.coTex->getImage());
+  }
+
   VkClearValue clearColor = {
       {info.clearColor[0], info.clearColor[1], info.clearColor[2],
        info.clearColor[3]},
@@ -1675,6 +1717,20 @@ void CommandBuffer::cmdBeginRendering(const struct BeginInfo &info) {
       .storeOp = VK_ATTACHMENT_STORE_OP_NONE,
       .clearValue = clearColor,
   };
+
+  if (info.coTex != nullptr) {
+    attachmentInfo = {
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = info.coTex->getImageView(),
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT,
+        .resolveImageView = ctx->swapChainImageViews[ctx->imageIndex],
+        .resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = clearColor,
+    };
+  }
 
   VkRenderingInfo renderingInfo{
       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -2990,7 +3046,7 @@ void VulkanContext::createImage(const struct ImageDesc &info, VkImage &image,
       .extent = info.extent,
       .mipLevels = info.mipLevel,
       .arrayLayers = info.arrayLayers,
-      .samples = VK_SAMPLE_COUNT_1_BIT,
+      .samples = info.sampleCount,
       .tiling = info.tiling,
       .usage = info.usage,
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -3088,7 +3144,7 @@ void VulkanContext::createImage(const struct ImageDesc &info, VkImage &image,
       .extent = info.extent,
       .mipLevels = info.mipLevel,
       .arrayLayers = info.arrayLayers,
-      .samples = VK_SAMPLE_COUNT_1_BIT,
+      .samples = info.sampleCount,
       .tiling = info.tiling,
       .usage = info.usage,
       .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -3587,6 +3643,8 @@ VkFormat getFormat(TextureFormat format) {
     return VK_FORMAT_R16G16B16A16_SFLOAT;
   case MAI::Format_RGBA_F32:
     return VK_FORMAT_R32G32B32A32_SFLOAT;
+  case MAI::Format_RGBA_UN8:
+    return VK_FORMAT_R8G8B8A8_UNORM;
   }
   assert(false);
 }
@@ -3742,6 +3800,24 @@ getDescriptorSetLayoutCreateFlags(MAIFlags layoutFlags) {
   if (layoutFlags & Host_Only_Pool_Bit)
     flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT;
   return flags;
+}
+
+VkSampleCountFlagBits getSampleCountBits(MSAASample flags) {
+  switch (flags) {
+  case MAI::Count_1_Bit:
+    return VK_SAMPLE_COUNT_1_BIT;
+  case MAI::Count_2_Bit:
+    return VK_SAMPLE_COUNT_2_BIT;
+  case MAI::Count_4_Bit:
+    return VK_SAMPLE_COUNT_4_BIT;
+  case MAI::Count_8_Bit:
+    return VK_SAMPLE_COUNT_8_BIT;
+  case MAI::Count_16_Bit:
+    return VK_SAMPLE_COUNT_16_BIT;
+  case MAI::Count_32_Bit:
+    return VK_SAMPLE_COUNT_32_BIT;
+  }
+  assert(false);
 }
 
 #ifdef MAI_INCLUDE_GLSLANG

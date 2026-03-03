@@ -1,1 +1,1 @@
-cmake --build build/debug && ./build/debug/pbr/basic_pbr/basic_pbr
+cmake --build build/debug && ./build/debug/graphics_stuff/basic_pbr/basic_pbr
