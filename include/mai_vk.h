@@ -766,6 +766,8 @@ Renderer *initVulkanWithSwapChain(GLFWwindow *window = nullptr,
                                   const char *appName = nullptr,
                                   const struct RendererDefault &defaults = {});
 
+uint32_t calcNumMipLevel(uint32_t width, uint32_t height);
+
 }; // namespace MAI
 
 #ifdef MAI_IMPLEMENTATION
@@ -2118,6 +2120,14 @@ Renderer *initVulkanWithSwapChain(GLFWwindow *window, const char *appName,
   Renderer *ren = new Renderer(ctx, defaults);
 
   return ren;
+}
+
+uint32_t calcNumMipLevel(uint32_t width, uint32_t height) {
+  uint32_t levels = 1;
+  while ((width | height) >> levels)
+    levels++;
+
+  return levels;
 }
 
 VulkanContext::VulkanContext(GLFWwindow *window, const char *name,

@@ -7,12 +7,6 @@
 
 #include <assimp/scene.h>
 
-struct Mesh {
-  MAI::Buffer *vertexBuff;
-  MAI::Buffer *indexBuffer;
-  uint32_t indicesSize;
-};
-
 struct MeshVertex {
   glm::vec3 pos;
   glm::vec3 norm;
@@ -22,11 +16,14 @@ struct MeshVertex {
 };
 
 struct MeshTextures {
-  MAI::Texture *albedo = nullptr;
-  MAI::Texture *normal = nullptr;
-  MAI::Texture *ao = nullptr;
-  MAI::Texture *metalroughness = nullptr;
-  MAI::Texture *emissive = nullptr;
+  std::string name;
+  std::string type;
+};
+
+struct Mesh {
+  std::vector<MeshVertex> vertices;
+  std::vector<uint32_t> indices;
+  std::vector<MeshTextures> textures;
 };
 
 struct ModelDrawInfo {
@@ -44,6 +41,13 @@ struct ModelPerFrameData {
   uint32_t ao = 0;
   uint32_t metalRoughness = 0;
   uint32_t emissive = 0;
+  uint32_t arm = 0;
+};
+
+struct MeshTextureInfo {
+  std::string name;
+  std::string type;
+  MAI::Texture *tex;
 };
 
 struct Model {
@@ -58,12 +62,18 @@ struct Model {
 private:
   MAI::Renderer *ren;
   MAI::Pipeline *pipeline;
+
   std::vector<Mesh> meshes;
-  MeshTextures textures;
+  std::vector<std::string> loadTextures;
+  std::vector<MeshTextureInfo> textures;
+
   MAI::Buffer *modelPerFrameBuffer;
+
   ModelPerFrameData modelPerFrameData;
 
   void preparePipeline();
-  void prepareTextures(const char *dir, const aiMaterial *mat);
+  void processNode(const aiNode *node, aiScene *scene);
+  std::vector<MeshTextures> prepareTextures(const char *dir,
+                                            const aiMaterial *mat);
   MAI::Texture *loadTexture(const char *filename);
 };

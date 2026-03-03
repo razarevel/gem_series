@@ -30,15 +30,14 @@ int main() {
   MAI::Renderer *ren = app->ren;
 
   Model *model = new Model(ren, RESOURCES_PATH
-                           "assets/wine_barrel/wine_barrel_01_1k.gltf");
+                           "assets/DamagedHelmet/glTF/DamagedHelmet.gltf");
 
   struct BufferPerFrame {
     glm::vec4 lightPos;
     glm::vec4 lightColor;
     glm::vec4 viewPos;
-    glm::vec4 specularColor;
-    float ambientStrenght;
-    float specularStrenght;
+    float roughness;
+    float reflectance;
     uint32_t tbn = 1;
   } buffPerData;
 
@@ -50,9 +49,8 @@ int main() {
 
   glm::vec3 lightPos = glm::vec3(1.2f, 1.0f, 2.0f);
   glm::vec3 lightColor = glm::vec3(1.0f);
-  glm::vec3 specularColor = glm::vec3(1.0f);
-  float ambientStrenght = 0.1;
-  float specularStrenght = 32.0f;
+  float roughness = 0.1;
+  float reflectance = 0.4;
   bool tbn = true;
 
   DrawFrameFunc beforeDraw = [&](MAI::CommandBuffer *buff, uint32_t width,
@@ -62,9 +60,8 @@ int main() {
         .lightPos = glm::vec4(lightPos, 1.0f),
         .lightColor = glm::vec4(lightColor, 1.0f),
         .viewPos = glm::vec4(app->camera->Position, 1.0),
-        .specularColor = glm::vec4(specularColor, 1.0f),
-        .ambientStrenght = ambientStrenght,
-        .specularStrenght = specularStrenght,
+        .roughness = roughness,
+        .reflectance = reflectance,
         .tbn = 0,
     };
     if (tbn)
@@ -85,10 +82,16 @@ int main() {
         .depthWriteEnable = true,
         .compareOp = MAI::CompareOp::Less,
     });
+
+    glm::mat4 m = glm::mat4(1.0f);
+    m = glm::rotate(m, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    m = glm::rotate(m, (float)glfwGetTime(), glm::vec3(0.0f, 1.0f, 0.0f));
+
     model->draw({
         .buff = buff,
         .proj = p,
         .view = view,
+        .model = m,
         .bufferPerData = ren->gpuAddress(buffPerFrame),
     });
 
@@ -105,9 +108,8 @@ int main() {
     ImGui::Text("Light Properties");
     ImGui::SliderFloat3("Light Pos", glm::value_ptr(lightPos), -20.0f, 20.0f);
     ImGui::InputFloat3("Light Color", glm::value_ptr(lightColor));
-    ImGui::InputFloat3("Specular Color", glm::value_ptr(specularColor));
-    ImGui::SliderFloat("Ambient Strenght", &ambientStrenght, 0.1, 1);
-    ImGui::SliderFloat("Specular Strenght", &specularStrenght, 16.0, 128.0);
+    ImGui::SliderFloat("Roughness", &roughness, 0.1, 1);
+    ImGui::SliderFloat("Reflectance", &reflectance, 0.2, 0.8);
     ImGui::Checkbox("TBN", &tbn);
     ImGui::End();
 

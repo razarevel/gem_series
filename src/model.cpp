@@ -3,11 +3,15 @@
 #include "imgui.h"
 #include <assimp/cimport.h>
 #include <assimp/postprocess.h>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
 #include "stbi_image.h"
+#include <ktx.h>
 
 namespace fs = std::filesystem;
 
@@ -20,6 +24,15 @@ namespace fs = std::filesystem;
 
 Model::Model(MAI::Renderer *ren, const char *filename, const char *dir)
     : ren(ren) {
+
+  std::string path;
+  if (dir)
+    path = dir;
+  else {
+    path = filename;
+    path = path.substr(0, path.find_last_of('/') + 1);
+    path += "/";
+  }
 
   const aiScene *scene = aiImportFile(filename, flags);
 
@@ -52,24 +65,17 @@ Model::Model(MAI::Renderer *ren, const char *filename, const char *dir)
       for (uint32_t j = 0; j < mesh->mFaces[i].mNumIndices; j++)
         indices.emplace_back(mesh->mFaces[i].mIndices[j]);
 
-    MAI::Buffer *vertexBuff = ren->createBuffer({
-        .usage = MAI::Storage_Buffer,
-        .storage = MAI::StorageType_Device,
-        .size = sizeof(MeshVertex) * vertices.size(),
-        .data = vertices.data(),
-    });
-
-    MAI::Buffer *indexBuffer = ren->createBuffer({
-        .usage = MAI::IndexBuffer,
-        .storage = MAI::StorageType_Device,
-        .size = sizeof(uint32_t) * indices.size(),
-        .data = indices.data(),
-    });
+    // read all textures;
+    std::vector<MeshTextures> textures;
+    if (mesh->mMaterialIndex >= 0) {
+      const aiMaterial *mat = scene->mMaterials[mesh->mMaterialIndex];
+      textures = prepareTextures(path.c_str(), mat);
+    }
 
     meshes.emplace_back(Mesh{
-        .vertexBuff = vertexBuff,
-        .indexBuffer = indexBuffer,
-        .indicesSize = (uint32_t)indices.size(),
+        .vertices = vertices,
+        .indices = indices,
+        .textures = textures,
     });
   }
 
@@ -79,39 +85,11 @@ Model::Model(MAI::Renderer *ren, const char *filename, const char *dir)
       .size = sizeof(ModelPerFrameData),
   });
 
-  std::string path;
-  if (dir)
-    path = dir;
-  else {
-    path = filename;
-    path = path.substr(0, path.find_last_of('/') + 1);
-    path += "/textures/";
-  }
-
-  for (uint32_t i = 0; i < scene->mNumMaterials; i++) {
-    const aiMaterial *mat = scene->mMaterials[i];
-    prepareTextures(path.c_str(), mat);
-  }
-
   aiReleaseImport(scene);
   preparePipeline();
 }
 
-void Model::modelBeforeDraw(MAI::CommandBuffer *buff) {
-  if (textures.albedo)
-    modelPerFrameData.albedo = textures.albedo->getIndex();
-  if (textures.normal)
-    modelPerFrameData.normal = textures.normal->getIndex();
-  if (textures.ao)
-    modelPerFrameData.ao = textures.ao->getIndex();
-  if (textures.metalroughness)
-    modelPerFrameData.metalRoughness = textures.metalroughness->getIndex();
-  if (textures.emissive)
-    modelPerFrameData.emissive = textures.emissive->getIndex();
-
-  buff->update(modelPerFrameBuffer, &modelPerFrameData,
-               sizeof(ModelPerFrameData));
-}
+void Model::modelBeforeDraw(MAI::CommandBuffer *buff) {}
 
 void Model::modelGui() {
   if (const ImGuiViewport *v = ImGui::GetMainViewport()) {
@@ -136,11 +114,12 @@ void Model::modelGui() {
     }
   };
 
-  drawTex(textures.albedo);
-  drawTex(textures.normal);
-  drawTex(textures.ao);
-  drawTex(textures.metalroughness);
-  drawTex(textures.emissive);
+  // drawTex(textures.albedo);
+  // drawTex(textures.normal);
+  // drawTex(textures.ao);
+  // drawTex(textures.metalroughness);
+  // drawTex(textures.emissive);
+  // drawTex(textures.arm);
 
   ImGui::EndTable();
 
@@ -163,11 +142,6 @@ void Model::preparePipeline() {
 void Model::draw(const ModelDrawInfo &info) {
 
   info.buff->bindPipeline(pipeline);
-  glm::mat4 model = glm::mat4(1.0f);
-  model *= info.model;
-  model = glm::rotate(model, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-  model = glm::rotate(model, glm::radians((float)glfwGetTime() * 50),
-                      glm::vec3(0.0f, 0.0f, 1.0f));
 
   for (auto &mesh : meshes) {
     struct PushConstant {
@@ -179,17 +153,29 @@ void Model::draw(const ModelDrawInfo &info) {
     } pc{
         .proj = info.proj,
         .view = info.view,
-        .model = model,
-        .vertices = ren->gpuAddress(mesh.vertexBuff),
+        .model = info.model,
+        // .vertices = ren->gpuAddress(mesh.vertexBuff),
         .modelPerFrame = ren->gpuAddress(modelPerFrameBuffer),
     };
     info.buff->cmdPushConstant(&pc);
-    info.buff->bindIndexBuffer(mesh.indexBuffer, 0, MAI::Uint32);
-    info.buff->cmdDrawIndex(mesh.indicesSize);
+    // info.buff->bindIndexBuffer(mesh.indexBuffer, 0, MAI::Uint32);
+    // info.buff->cmdDrawIndex(mesh.indicesSize);
   }
+}
+std::string preparePath(std::string pr, std::string dir) {
+  std::replace(pr.begin(), pr.end(), '\\', '/');
+  pr = pr.substr(pr.find_last_of('/') + 1);
+
+  pr = pr.substr(0, pr.find_last_of('.'));
+  pr += ".png";
+
+  return dir + pr;
 }
 
 MAI::Texture *Model::loadTexture(const char *filename) {
+  std::string path = filename;
+  std::cout << path << std::endl;
+
   int w, h;
   const stbi_uc *pixels = stbi_load(filename, &w, &h, nullptr, 4);
   if (!pixels) {
@@ -205,72 +191,58 @@ MAI::Texture *Model::loadTexture(const char *filename) {
       .usage = MAI::Sampled_Bit,
   });
 
+  stbi_image_free((void *)pixels);
   return texture;
 }
 
-void Model::prepareTextures(const char *dir, const aiMaterial *mat) {
+std::vector<MeshTextures> Model::prepareTextures(const char *dir,
+                                                 const aiMaterial *mat) {
 
   aiString str;
+
+  std::vector<MeshTextures> meshTextures;
 
   // diffuse
   mat->GetTexture(aiTextureType_DIFFUSE, 0, &str);
   if (!str.Empty()) {
-    std::string path = dir;
-    path += str.C_Str();
-    textures.albedo = loadTexture(path.c_str());
+    std::string path = preparePath(str.C_Str(), dir);
+    MeshTextures meshTex = {
+        .name = str.C_Str(),
+        .type = "diffuse",
+    };
+    meshTextures.emplace_back(meshTex);
+
+    for (auto texName : loadTextures)
+      if (texName != str.C_Str()) {
+        textures.emplace_back(MeshTextureInfo{
+            .name = meshTex.name,
+            .type = meshTex.type,
+            .tex = loadTexture(path.c_str()),
+        });
+      }
   }
 
-  // normals
-  mat->GetTexture(aiTextureType_NORMALS, 0, &str);
-  if (!str.Empty()) {
-    std::string path = dir;
-    path += str.C_Str();
-    textures.normal = loadTexture(path.c_str());
-  }
-
-  // ao
-  mat->GetTexture(aiTextureType_AMBIENT_OCCLUSION, 0, &str);
-  if (!str.Empty()) {
-    std::string path = dir;
-    path += str.C_Str();
-    textures.ao = loadTexture(path.c_str());
-  }
-
-  // metalic roughness
-  mat->GetTexture(aiTextureType_GLTF_METALLIC_ROUGHNESS, 0, &str);
-  if (!str.Empty()) {
-    std::string path = dir;
-    path += str.C_Str();
-    textures.metalroughness = loadTexture(path.c_str());
-  }
-
-  // emissive
-  mat->GetTexture(aiTextureType_EMISSIVE, 0, &str);
-  if (!str.Empty()) {
-    std::string path = dir;
-    path += str.C_Str();
-    textures.emissive = loadTexture(path.c_str());
-  }
+  return meshTextures;
 }
 
 Model::~Model() {
 
-  for (auto &mesh : meshes) {
-    delete mesh.indexBuffer;
-    delete mesh.vertexBuff;
-  }
+  // for (auto &mesh : meshes) {
+  //   delete mesh.indexBuffer;
+  //   delete mesh.vertexBuff;
+  // }
 
   delete modelPerFrameBuffer;
   delete pipeline;
   // textures
-  if (textures.ao)
-    delete textures.ao;
-  if (textures.albedo)
-    delete textures.albedo;
-  if (textures.normal)
-    delete textures.normal;
-  if (textures.metalroughness)
-    delete textures.metalroughness;
-  if (textures.emissive)
-    delete textures.emissive;
+  // if (textures.ao)
+  //   delete textures.ao;
+  // if (textures.albedo)
+  //   delete textures.albedo;
+  // if (textures.normal)
+  //   delete textures.normal;
+  // if (textures.metalroughness)
+  //   delete textures.metalroughness;
+  // if (textures.emissive)
+  //   delete textures.emissive;
 }

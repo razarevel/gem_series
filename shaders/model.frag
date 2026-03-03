@@ -29,7 +29,8 @@ BufferPerFrame  perFrame = pc.pd.perFrameData;
 ModelPerFrameData modelData = pc.modelData.perFrameData;
 
 void main () {	
-		out_FragColor = textureBindless2D(modelData.diffuseTex, 0, uv);
+		vec4 albedo = textureBindless2D(modelData.diffuseTex, 0, uv);
+		out_FragColor = vec4(albedo.xyz, 1.0f);
 }
 
 vec4 textureBindless2D(uint textureid, uint samplerid, vec2 uv) {

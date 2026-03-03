@@ -50,3 +50,4 @@ target_link_libraries(gem
 add_subdirectory(gpugems/natural_effects/effective_water_simulation)
 add_subdirectory(gpugems/lightmodels)
 add_subdirectory(pbr/basic_pbr)
+add_subdirectory(models)

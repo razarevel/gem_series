@@ -17,9 +17,8 @@ struct BufferPerFrame{
 		vec4 lightPos;
 		vec4 lightColor;
 		vec4 viewPos;
-		vec4 specularColor;
-		float ambientStrenght;
-		float specularStrenght;
+		float roughness;
+		float reflectance;
 		uint tbn;
 };
 
@@ -30,10 +29,11 @@ layout(buffer_reference, scalar) readonly buffer BufferPerFrameData{
 struct ModelPerFrameData {
   vec3 color;
   uint diffuseTex;
-  uint normalGlTex;
-  uint armTex;
+  uint normalTex;
   uint aoTex;
-  uint roughTex;
+  uint metalRoughness;
+  uint emissive;
+	uint arm;
 };
 
 layout(buffer_reference, scalar) readonly buffer ModelPerFrameBuffer{
